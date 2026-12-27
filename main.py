@@ -122,3 +122,11 @@ def list_clips(project_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Project not found")
 
     return db.query(models.Clip).filter(models.Clip.project_id == project_id).all()
+
+@app.delete("/clips/{clip_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_clip(clip_id: int, db: Session = Depends(get_db)):
+    clip = db.query(models.Clip).filter(models.Clip.id == clip_id).first()
+    if not clip:
+        raise HTTPException(status_code=404, detail="Clip not found")
+    db.delete(clip)
+    db.commit()

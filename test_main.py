@@ -73,6 +73,13 @@ def test_create_and_list_clips_and_validation():
     missing_res = client.get("/projects/999999/clips")
     assert missing_res.status_code == 404
 
+    # 5b. Supprimer le clip et vérifier le 404 ensuite
+    clip_id = clip_data["id"]
+    del_clip_res = client.delete(f"/clips/{clip_id}")
+    assert del_clip_res.status_code == 204
+    assert client.delete(f"/clips/{clip_id}").status_code == 404
+
     # 6. Nettoyage du projet de test
     delete_res = client.delete(f"/projects/{project_id}")
     assert delete_res.status_code == 204
+
