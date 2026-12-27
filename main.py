@@ -1,9 +1,12 @@
-﻿from fastapi import Depends, FastAPI, HTTPException, status
+﻿from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from config import settings
 from database import Base, engine, get_db
+from ffmpeg_worker import cut_clip
 import models
 
 Base.metadata.create_all(bind=engine)
@@ -86,6 +89,7 @@ class ClipOut(ClipCreate):
     id: int
     project_id: int
     status: str = "queued"
+    output_path: str | None = None
 
 
 @app.post(
@@ -123,6 +127,7 @@ def list_clips(project_id: int, db: Session = Depends(get_db)):
 
     return db.query(models.Clip).filter(models.Clip.project_id == project_id).all()
 
+
 @app.delete("/clips/{clip_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_clip(clip_id: int, db: Session = Depends(get_db)):
     clip = db.query(models.Clip).filter(models.Clip.id == clip_id).first()
@@ -130,3 +135,37 @@ def delete_clip(clip_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Clip not found")
     db.delete(clip)
     db.commit()
+
+
+@app.post("/clips/{clip_id}/render", response_model=ClipOut)
+def render_clip(clip_id: int, db: Session = Depends(get_db)):
+    clip = db.query(models.Clip).filter(models.Clip.id == clip_id).first()
+    if not clip:
+        raise HTTPException(status_code=404, detail="Clip not found")
+
+    if not clip.source_url:
+        raise HTTPException(status_code=400, detail="Clip has no source_url")
+
+    clip.status = "processing"
+    db.commit()
+    db.refresh(clip)
+
+    output_file = Path("data/renders") / f"clip_{clip.id}.mp4"
+    try:
+        cut_clip(
+            input_path=clip.source_url,
+            output_path=str(output_file),
+            start_sec=clip.start_sec,
+            end_sec=clip.end_sec,
+        )
+    except Exception as exc:
+        clip.status = "failed"
+        db.commit()
+        db.refresh(clip)
+        raise HTTPException(status_code=500, detail="Clip rendering failed") from exc
+
+    clip.output_path = str(output_file)
+    clip.status = "done"
+    db.commit()
+    db.refresh(clip)
+    return clip
