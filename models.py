@@ -19,4 +19,4 @@ class Clip(Base):
     start_sec = Column(Float, nullable=False, default=0.0)
     end_sec = Column(Float, nullable=False)
     status = Column(String(32), nullable=False, default="queued")
-    
+    output_path = Column(String, nullable=True)
