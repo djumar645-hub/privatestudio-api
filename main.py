@@ -1,5 +1,5 @@
 ﻿from fastapi import Depends, FastAPI, HTTPException, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from config import settings
@@ -71,3 +71,54 @@ def delete_project(project_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Project not found")
     db.delete(project)
     db.commit()
+
+
+class ClipCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+    source_url: str | None = None
+    start_sec: float = Field(0.0, ge=0.0)
+    end_sec: float = Field(..., gt=0.0)
+
+
+class ClipOut(ClipCreate):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_id: int
+    status: str = "queued"
+
+
+@app.post(
+    "/projects/{project_id}/clips",
+    response_model=ClipOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_clip(project_id: int, payload: ClipCreate, db: Session = Depends(get_db)):
+    project = db.query(models.Project).filter(models.Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    if payload.end_sec <= payload.start_sec:
+        raise HTTPException(status_code=422, detail="end_sec must be greater than start_sec")
+
+    clip = models.Clip(
+        project_id=project_id,
+        title=payload.title,
+        source_url=payload.source_url,
+        start_sec=payload.start_sec,
+        end_sec=payload.end_sec,
+        status="queued",
+    )
+    db.add(clip)
+    db.commit()
+    db.refresh(clip)
+    return clip
+
+
+@app.get("/projects/{project_id}/clips", response_model=list[ClipOut])
+def list_clips(project_id: int, db: Session = Depends(get_db)):
+    project = db.query(models.Project).filter(models.Project.id == project_id).first()
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    return db.query(models.Clip).filter(models.Clip.project_id == project_id).all()
